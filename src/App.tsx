@@ -1207,8 +1207,18 @@ export default function App() {
           hasCurr={(uploadedFiles.current_month || []).length > 0}
           hasTarget={(uploadedFiles.target_salesman || []).length > 0}
           hasMaster={(uploadedFiles.master_cb || []).length > 0}
+          masterOutlets={masterOutlets}
+          currTransactions={currTransactions}
+          prevTransactions={prevTransactions}
+          previousMonthLabel={settings.previousMonthLabel}
+          currentMonthLabel={settings.currentMonthLabel}
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={handleToggleSidebar}
+          onSelectTab={handleSelectTab}
+          onApplyOutletFilter={(outletId, targetTab) => {
+            setFilters(prev => ({ ...prev, searchQuery: outletId }));
+            handleSelectTab(targetTab);
+          }}
           onLoadSampleData={handleUserLoadSampleData}
           onClearAllData={handleClearSession}
           onNavigateToSettings={() => handleSelectTab('settings')}
@@ -1236,6 +1246,9 @@ export default function App() {
                 calculation={analytics}
                 opportunities={opportunities}
                 settings={settings}
+                masterOutlets={masterOutlets}
+                currTransactions={currTransactions}
+                prevTransactions={prevTransactions}
                 filters={filters}
                 onFilterChange={setFilters}
                 filterOptions={filterOptions}

@@ -17,7 +17,8 @@ import {
   AlertTriangle, 
   Zap, 
   Filter, 
-  Building2 
+  Building2,
+  Map as MapIcon
 } from 'lucide-react';
 import { soundManager } from '../../services/soundManager';
 
@@ -28,6 +29,7 @@ export interface DashboardFeatureVisibility {
   charts: boolean;
   depoTable: boolean;
   salesmanTable: boolean;
+  areaPerformanceMap: boolean;
   leakageCard: boolean;
   opportunities: boolean;
 }
@@ -39,6 +41,7 @@ export const DEFAULT_FEATURE_VISIBILITY: DashboardFeatureVisibility = {
   charts: true,
   depoTable: true,
   salesmanTable: true,
+  areaPerformanceMap: true,
   leakageCard: true,
   opportunities: true,
 };
@@ -83,6 +86,14 @@ export const DASHBOARD_FEATURES_LIST: DashboardFeatureMeta[] = [
     category: 'Grafik Visual',
     description: 'Grafik batang Target vs Actual, komparasi MoM, ranking salesman, dan distribusi RO.',
     icon: BarChart3,
+    accentColor: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30',
+  },
+  {
+    id: 'areaPerformanceMap',
+    label: 'Peta Kepadatan Salesman per Area (D3.js)',
+    category: 'Geospasial & Drill-Down',
+    description: 'Peta interaktif distribusi kepadatan performa salesman per Kabupaten/Kota dengan drill-down outlet.',
+    icon: MapIcon,
     accentColor: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30',
   },
   {
@@ -156,6 +167,7 @@ export function DashboardCustomizeModal({
       charts: true,
       depoTable: true,
       salesmanTable: true,
+      areaPerformanceMap: true,
       leakageCard: true,
       opportunities: true,
     });
@@ -171,6 +183,7 @@ export function DashboardCustomizeModal({
         charts: true,
         depoTable: false,
         salesmanTable: false,
+        areaPerformanceMap: true,
         leakageCard: false,
         opportunities: false,
       });
@@ -182,6 +195,7 @@ export function DashboardCustomizeModal({
         charts: false,
         depoTable: true,
         salesmanTable: true,
+        areaPerformanceMap: true,
         leakageCard: true,
         opportunities: false,
       });
@@ -193,6 +207,7 @@ export function DashboardCustomizeModal({
         charts: false,
         depoTable: true,
         salesmanTable: true,
+        areaPerformanceMap: false,
         leakageCard: false,
         opportunities: false,
       });
@@ -204,6 +219,7 @@ export function DashboardCustomizeModal({
         charts: true,
         depoTable: false,
         salesmanTable: false,
+        areaPerformanceMap: true,
         leakageCard: false,
         opportunities: false,
       });

@@ -21,25 +21,30 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { CalculationResult, OpportunityItem, GlobalFilterState, FilterOptions } from '../../types/analytics';
-import { AppSettings } from '../../types/database';
+import { AppSettings, MasterOutletRecord, TransactionRecord } from '../../types/database';
 import { formatPercent, formatRupiah } from '../../services/smartInsightEngine';
 import { ControlTowerCharts } from './ControlTowerCharts';
 import { ControlTowerTables } from './ControlTowerTables';
 import { CaptureJpgButton } from '../common/CaptureJpgButton';
 import { TopLeakageOutletsCard } from './TopLeakageOutletsCard';
 import { DashboardSkeleton } from './DashboardSkeleton';
+import { SalesmanAreaDensityMap } from './SalesmanAreaDensityMap';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemePresetModal } from '../common/ThemePresetModal';
 import { 
   DashboardCustomizeModal, 
   DashboardFeatureVisibility, 
-  DEFAULT_FEATURE_VISIBILITY 
+  DEFAULT_FEATURE_VISIBILITY,
+  DASHBOARD_FEATURES_LIST 
 } from './DashboardCustomizeModal';
 
 interface DashboardViewProps {
   calculation: CalculationResult | null;
   opportunities: OpportunityItem[];
   settings: AppSettings;
+  masterOutlets?: MasterOutletRecord[];
+  currTransactions?: TransactionRecord[];
+  prevTransactions?: TransactionRecord[];
   filters?: GlobalFilterState;
   onFilterChange?: (newFilters: GlobalFilterState) => void;
   filterOptions?: FilterOptions;
@@ -54,6 +59,9 @@ export function DashboardView({
   calculation,
   opportunities,
   settings,
+  masterOutlets = [],
+  currTransactions = [],
+  prevTransactions = [],
   filters,
   onFilterChange,
   filterOptions,
@@ -93,6 +101,7 @@ export function DashboardView({
   };
 
   const hiddenCount = Object.values(featureVisibility).filter(v => !v).length;
+  const totalFeaturesCount = DASHBOARD_FEATURES_LIST.length;
 
   const prevLabel = settings.previousMonthLabel && !settings.previousMonthLabel.toUpperCase().includes('AGUSTUS') 
     ? settings.previousMonthLabel 
@@ -177,7 +186,7 @@ export function DashboardView({
               <EyeOff className="w-4 h-4" />
             </div>
             <div>
-              <span className="font-bold">Mode Kustom Tampilan Aktif:</span> {hiddenCount} dari 8 fitur sedang disembunyikan.
+              <span className="font-bold">Mode Kustom Tampilan Aktif:</span> {hiddenCount} dari {totalFeaturesCount} fitur sedang disembunyikan.
               <span className="hidden sm:inline text-amber-300/80 ml-1">
                 Saat tombol <strong>Capture JPG</strong> ditekan, hanya fitur yang aktif yang akan masuk ke gambar.
               </span>
@@ -240,7 +249,7 @@ export function DashboardView({
                 </span>
               ) : (
                 <span className="font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-slate-800 text-slate-400">
-                  8/8
+                  {totalFeaturesCount}/{totalFeaturesCount}
                 </span>
               )}
             </button>
@@ -1096,6 +1105,37 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => toggleSingleFeature('charts')}
+            className="px-3 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold text-xs cursor-pointer transition-colors"
+          >
+            Tampilkan Kembali (Unhide)
+          </button>
+        </div>
+      )}
+
+      {/* 4B. SALESMAN PERFORMANCE DENSITY AREA MAP (D3.JS) + OUTLET DRILL-DOWN */}
+      {featureVisibility.areaPerformanceMap ? (
+        <SalesmanAreaDensityMap
+          calculation={calculation}
+          masterOutlets={masterOutlets}
+          currTransactions={currTransactions}
+          prevTransactions={prevTransactions}
+          filters={filters}
+          currentPeriodLabel={currLabel}
+          previousPeriodLabel={prevLabel}
+          onHide={() => toggleSingleFeature('areaPerformanceMap')}
+        />
+      ) : (
+        <div
+          data-capture-ignore="true"
+          className="bg-slate-900/60 border border-dashed border-slate-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400"
+        >
+          <div className="flex items-center gap-2">
+            <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Bagian <strong>Peta Kepadatan Salesman per Area (D3.js)</strong> disembunyikan (tidak akan masuk ke Capture JPG).</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => toggleSingleFeature('areaPerformanceMap')}
             className="px-3 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold text-xs cursor-pointer transition-colors"
           >
             Tampilkan Kembali (Unhide)

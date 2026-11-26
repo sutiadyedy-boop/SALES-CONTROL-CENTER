@@ -18,13 +18,14 @@ import {
   Image as ImageIcon,
   Palette
 } from 'lucide-react';
-import { UserProfile } from '../types/database';
+import { MasterOutletRecord, TransactionRecord, UserProfile } from '../types/database';
 import { CaptureJpgButton } from './common/CaptureJpgButton';
 import { ThemeToggle } from './common/ThemeToggle';
 import { SoundToggle } from './common/SoundToggle';
 import { useTheme } from '../context/ThemeContext';
 import { LogoDashboard } from './common/LogoDashboard';
 import { ThemePresetModal } from './common/ThemePresetModal';
+import { HeaderGlobalSearch } from './common/HeaderGlobalSearch';
 
 interface HeaderProps {
   sessionId: string;
@@ -34,8 +35,15 @@ interface HeaderProps {
   hasCurr: boolean;
   hasTarget: boolean;
   hasMaster: boolean;
+  masterOutlets?: MasterOutletRecord[];
+  currTransactions?: TransactionRecord[];
+  prevTransactions?: TransactionRecord[];
+  previousMonthLabel?: string;
+  currentMonthLabel?: string;
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
+  onSelectTab?: (tabId: string) => void;
+  onApplyOutletFilter?: (outletId: string, targetTab: string) => void;
   onLoadSampleData: () => void;
   onClearAllData: () => void;
   onNavigateToSettings: () => void;
@@ -79,8 +87,15 @@ export function Header({
   hasCurr,
   hasTarget,
   hasMaster,
+  masterOutlets = [],
+  currTransactions = [],
+  prevTransactions = [],
+  previousMonthLabel,
+  currentMonthLabel,
   sidebarCollapsed = false,
   onToggleSidebar,
+  onSelectTab,
+  onApplyOutletFilter,
   onLoadSampleData,
   onClearAllData,
   onNavigateToSettings,
@@ -114,9 +129,9 @@ export function Header({
   }[userProfile.role] || 'bg-slate-800 text-slate-300 border-slate-700';
 
   return (
-    <header className="h-16 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md px-6 flex items-center justify-between sticky top-0 z-30">
+    <header className="h-16 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
       {/* Left controls */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 shrink-0">
         {onToggleSidebar && (
           <button
             onClick={onToggleSidebar}
@@ -138,7 +153,7 @@ export function Header({
           </div>
         )}
 
-        <div>
+        <div className="hidden 2xl:block">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold tracking-wider text-slate-200 uppercase font-mono">
               SESSION:
@@ -175,8 +190,23 @@ export function Header({
         </div>
       </div>
 
+      {/* Global Search (Tab Navigation + Instant Outlet Lookup) */}
+      {onSelectTab && (
+        <HeaderGlobalSearch
+          currentTab={currentTab}
+          userProfile={userProfile}
+          masterOutlets={masterOutlets}
+          currTransactions={currTransactions}
+          prevTransactions={prevTransactions}
+          previousMonthLabel={previousMonthLabel}
+          currentMonthLabel={currentMonthLabel}
+          onSelectTab={onSelectTab}
+          onApplyOutletFilter={onApplyOutletFilter}
+        />
+      )}
+
       {/* Right controls */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 lg:gap-3 shrink-0">
         {/* Capture JPG button for currently active menu view */}
         <CaptureJpgButton
           targetId="main-capture-area"
