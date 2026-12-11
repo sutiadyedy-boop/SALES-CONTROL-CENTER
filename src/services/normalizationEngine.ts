@@ -165,6 +165,82 @@ export function formatDate(val: any): string {
   return str.split('T')[0];
 }
 
+const SALES_VALUE_ALIASES = [
+  'VALEU', 'VALUE', 'GROSS', 'VALUE GROSS', 'VALEU GROSS', 'GROSS VALUE', 'TOTAL GROSS',
+  'GROSS SALES', 'VAL GROSS', 'VALEU_GROSS', 'VALUE_GROSS', 'NILAI GROSS', 'GROSS AMOUNT',
+  'VALEU NETT', 'VALUE NETT', 'VALUE_NETT', 'VAL NETT', 'TOTAL NETT', 'JUMLAH NETT',
+  'NETT', 'NETTO', 'TOTAL', 'TOTAL SALES', 'AMOUNT', 'JUMLAH',
+  'DPP', 'SUBTOTAL', 'SUB TOTAL', 'NOMINAL', 'OMSET', 'OMZET', 'PENJUALAN', 'TOTAL RP'
+];
+
+const OUTLET_ID_ALIASES = [
+  'KODE OUTLET', 'KD OUTLET', 'KD_OUTLET', 'KODE TOKO', 'KODETOKO',
+  'ID OUTLET', 'KODE_OUTLET', 'OUTLET CODE', 'CUSTOMER CODE', 'KODE CUST',
+  'CUST CODE', 'KODECUST', 'ID_OUTLET', 'KODE PELANGGAN', 'NO PELANGGAN', 'ACCOUNT'
+];
+
+const SALESMAN_ID_ALIASES = [
+  'KD_SLS', 'KD SLS', 'KODE SALESMAN', 'KODESLS', 'KODE_SALESMAN',
+  'SALESMAN CODE', 'ID SALESMAN', 'NIK SALESMAN', 'NIK', 'KODE SLS', 'SALES ID'
+];
+
+const DATE_ALIASES = [
+  'TGL', 'TANGGAL', 'DATE', 'TRANSACTION DATE', 'TRANS DATE',
+  'TGL TRANS', 'TGL FAKTUR', 'INVOICE DATE', 'TANGGAL TRANSAKSI',
+  'TGL_FAKTUR', 'TGL_TRANS', 'TGL_TRX', 'TRANS_DATE', 'TGL TRN',
+  'TGL TRX', 'INVOICE_DATE'
+];
+
+function collectRowKeys(rows: Record<string, any>[]): string[] {
+  const keySet = new Set<string>();
+  const inspectLimit = Math.min(rows.length, 60);
+  for (let i = 0; i < inspectLimit; i++) {
+    const r = rows[i];
+    if (!r) continue;
+    const keys = Object.keys(r);
+    for (let k = 0; k < keys.length; k++) {
+      keySet.add(keys[k]);
+    }
+  }
+  return Array.from(keySet);
+}
+
+function resolveCandidateColumns(
+  rowKeys: string[],
+  aliases: string[],
+  excludeCol?: string
+): string[] {
+  const rawKeySet = new Set<string>(rowKeys);
+  const cleanedKeyMap = new Map<string, string>();
+  for (let i = 0; i < rowKeys.length; i++) {
+    const k = rowKeys[i];
+    const cleaned = k.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim();
+    if (!cleanedKeyMap.has(cleaned)) {
+      cleanedKeyMap.set(cleaned, k);
+    }
+  }
+
+  const result: string[] = [];
+  const seen = new Set<string>();
+  if (excludeCol) seen.add(excludeCol);
+
+  for (let i = 0; i < aliases.length; i++) {
+    const alias = aliases[i];
+    if (rawKeySet.has(alias) && !seen.has(alias)) {
+      result.push(alias);
+      seen.add(alias);
+    }
+    const cleanedAlias = alias.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim();
+    const matched = cleanedKeyMap.get(cleanedAlias);
+    if (matched && !seen.has(matched)) {
+      result.push(matched);
+      seen.add(matched);
+    }
+  }
+
+  return result;
+}
+
 /**
  * Normalize an array of raw rows into TransactionRecord[]
  */
@@ -183,11 +259,11 @@ export function normalizeTransactionRecords(
   // Determine Sales Value column
   // Prioritize VALEU or GROSS or VALUE as requested by business rules when unmapped
   let salesValueCol = mapping['sales_value'] || '';
-  
-  // If not mapped or mapped column does not exist in row data, check if row headers contain VALEU, GROSS, VALUE, etc.
+
+  // Collect union of keys from sample rows once instead of calling Object.keys(row) on every row
   const sampleRow = rows.find(r => r && Object.keys(r).length > 0) || {};
-  const rowKeys = Object.keys(sampleRow);
-  
+  const rowKeys = collectRowKeys(rows);
+
   if (!salesValueCol || sampleRow[salesValueCol] === undefined) {
     const grossKey = rowKeys.find(k => {
       const cleaned = k.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim();
@@ -199,52 +275,68 @@ export function normalizeTransactionRecords(
       salesValueCol = 'VALUE NETT';
     }
   }
+
+  const cleanSalesTarget = salesValueCol.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim();
+  const salesTargetCiCol = rowKeys.find(
+    k => k !== salesValueCol && k.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim() === cleanSalesTarget
+  );
+  const salesFallbackCols = resolveCandidateColumns(rowKeys, SALES_VALUE_ALIASES, salesValueCol);
+
   const outletIdCol = mapping['outlet_id'] || 'KODE OUTLET';
+  const outletIdFallbackCols = resolveCandidateColumns(rowKeys, OUTLET_ID_ALIASES, outletIdCol);
   const outletNameCol = mapping['outlet_name'] || 'NAMA OUTLET';
   const salesmanIdCol = mapping['salesman_id'] || 'KODE SALESMAN';
+  const salesmanIdFallbackCols = resolveCandidateColumns(rowKeys, SALESMAN_ID_ALIASES, salesmanIdCol);
   const salesmanNameCol = mapping['salesman_name'] || 'NAMA SALESMAN';
   const dateCol = mapping['transaction_date'] || 'TGL';
+  const dateFallbackCols = resolveCandidateColumns(rowKeys, DATE_ALIASES, dateCol);
   const invoiceCol = mapping['invoice_id'] || 'NO FAKTUR';
   const qtyCol = mapping['qty'] || 'QTY';
+  const areaMapCol = mapping['area'] || '';
+  const pmaMapCol = mapping['pma'] || '';
+  const rayonMapCol = mapping['rayon'] || '';
+  const channelMapCol = mapping['channel'] || '';
+  const markNewMapCol = mapping['mark_new'] || '';
+  const fcMapCol = mapping['fc'] || '';
+  const cabangMapCol = mapping['cabang'] || '';
+  const depoMapCol = mapping['depo'] || '';
+
+  const markNewFallbackCols = rowKeys.filter(k => {
+    const cleanK = k.toUpperCase().trim().replace(/[\s_]+/g, ' ');
+    return (
+      cleanK === 'MARK NEW' ||
+      cleanK === 'MARKNEW' ||
+      cleanK === 'EPB' ||
+      cleanK === 'ECERAN PER BULAN' ||
+      cleanK === 'MARKING NEW' ||
+      cleanK === 'BY ECERAN' ||
+      cleanK === 'KATEGORI ECERAN' ||
+      cleanK === 'TIPE ECERAN' ||
+      cleanK === 'MARK' ||
+      cleanK === 'MARKING' ||
+      cleanK.includes('MARK NEW') ||
+      cleanK.includes('EPB') ||
+      cleanK.includes('ECERAN')
+    );
+  });
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (!row) continue;
     
-    // SALES VALUE: Read designated column, with fallback to common sales value aliases (VALEU / GROSS prioritized)
+    // SALES VALUE: Read designated column, with pre-resolved fallback to common sales value aliases (VALEU / GROSS prioritized)
     let rawSales = row[salesValueCol];
-    if (rawSales === undefined || rawSales === null || rawSales === '') {
-      // Check case-insensitive match for salesValueCol
-      const cleanTarget = salesValueCol.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim();
-      for (const k of Object.keys(row)) {
-        if (k.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim() === cleanTarget && row[k] !== undefined && row[k] !== null && row[k] !== '') {
-          rawSales = row[k];
-          break;
-        }
-      }
+    if ((rawSales === undefined || rawSales === null || rawSales === '') && salesTargetCiCol) {
+      rawSales = row[salesTargetCiCol];
     }
 
     if (rawSales === undefined || rawSales === null || rawSales === '') {
-      for (const alias of [
-        'VALEU', 'VALUE', 'GROSS', 'VALUE GROSS', 'VALEU GROSS', 'GROSS VALUE', 'TOTAL GROSS',
-        'GROSS SALES', 'VAL GROSS', 'VALEU_GROSS', 'VALUE_GROSS', 'NILAI GROSS', 'GROSS AMOUNT',
-        'VALEU NETT', 'VALUE NETT', 'VALUE_NETT', 'VAL NETT', 'TOTAL NETT', 'JUMLAH NETT',
-        'NETT', 'NETTO', 'TOTAL', 'TOTAL SALES', 'AMOUNT', 'JUMLAH',
-        'DPP', 'SUBTOTAL', 'SUB TOTAL', 'NOMINAL', 'OMSET', 'OMZET', 'PENJUALAN', 'TOTAL RP'
-      ]) {
-        if (row[alias] !== undefined && row[alias] !== null && row[alias] !== '') {
-          rawSales = row[alias];
+      for (let s = 0; s < salesFallbackCols.length; s++) {
+        const val = row[salesFallbackCols[s]];
+        if (val !== undefined && val !== null && val !== '') {
+          rawSales = val;
           break;
         }
-        // Also check case-insensitive match for alias
-        const cleanAlias = alias.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim();
-        for (const k of Object.keys(row)) {
-          if (k.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim() === cleanAlias && row[k] !== undefined && row[k] !== null && row[k] !== '') {
-            rawSales = row[k];
-            break;
-          }
-        }
-        if (rawSales !== undefined && rawSales !== null && rawSales !== '') break;
       }
     }
     const salesVal = parseNumeric(rawSales || 0);
@@ -252,14 +344,11 @@ export function normalizeTransactionRecords(
     // Primary key priorities for Outlet ID
     let rawOutletId = cleanString(row[outletIdCol]);
     if (!rawOutletId) {
-      for (const alias of [
-        'KODE OUTLET', 'KD OUTLET', 'KD_OUTLET', 'KODE TOKO', 'KODETOKO',
-        'ID OUTLET', 'KODE_OUTLET', 'OUTLET CODE', 'CUSTOMER CODE', 'KODE CUST',
-        'CUST CODE', 'KODECUST', 'ID_OUTLET', 'KODE PELANGGAN', 'NO PELANGGAN', 'ACCOUNT'
-      ]) {
-        if (row[alias]) {
-          rawOutletId = cleanString(row[alias]);
-          break;
+      for (let o = 0; o < outletIdFallbackCols.length; o++) {
+        const val = row[outletIdFallbackCols[o]];
+        if (val) {
+          rawOutletId = cleanString(val);
+          if (rawOutletId) break;
         }
       }
     }
@@ -273,13 +362,11 @@ export function normalizeTransactionRecords(
     // Salesman key priority: KODE SALESMAN -> NIK SALESMAN -> NAMA SALESMAN
     let rawSalesmanId = cleanString(row[salesmanIdCol]);
     if (!rawSalesmanId) {
-      for (const alias of [
-        'KD_SLS', 'KD SLS', 'KODE SALESMAN', 'KODESLS', 'KODE_SALESMAN', 
-        'SALESMAN CODE', 'ID SALESMAN', 'NIK SALESMAN', 'NIK', 'KODE SLS', 'SALES ID'
-      ]) {
-        if (row[alias]) {
-          rawSalesmanId = cleanString(row[alias]);
-          break;
+      for (let s = 0; s < salesmanIdFallbackCols.length; s++) {
+        const val = row[salesmanIdFallbackCols[s]];
+        if (val) {
+          rawSalesmanId = cleanString(val);
+          if (rawSalesmanId) break;
         }
       }
     }
@@ -288,29 +375,14 @@ export function normalizeTransactionRecords(
     const salesmanName = rawSalesmanName || salesmanId;
     const salesmanNik = cleanString(row['NIK SALESMAN'] || row['NIK'] || '');
 
-    // Date value lookup: read mapped dateCol, then search date aliases
+    // Date value lookup: read mapped dateCol, then pre-resolved date aliases
     let rawDateVal = row[dateCol];
     if (rawDateVal === undefined || rawDateVal === null || rawDateVal === '') {
-      const DATE_ALIASES = [
-        'TGL', 'TANGGAL', 'DATE', 'TRANSACTION DATE', 'TRANS DATE', 
-        'TGL TRANS', 'TGL FAKTUR', 'INVOICE DATE', 'TANGGAL TRANSAKSI', 
-        'TGL_FAKTUR', 'TGL_TRANS', 'TGL_TRX', 'TRANS_DATE', 'TGL TRN', 
-        'TGL TRX', 'INVOICE_DATE'
-      ];
-      for (const alias of DATE_ALIASES) {
-        if (row[alias] !== undefined && row[alias] !== null && row[alias] !== '') {
-          rawDateVal = row[alias];
+      for (let d = 0; d < dateFallbackCols.length; d++) {
+        const val = row[dateFallbackCols[d]];
+        if (val !== undefined && val !== null && val !== '') {
+          rawDateVal = val;
           break;
-        }
-      }
-      if (rawDateVal === undefined || rawDateVal === null || rawDateVal === '') {
-        const rowKeys = Object.keys(row);
-        for (const k of rowKeys) {
-          const cleanK = k.toUpperCase().replace(/[_\-\.\s]+/g, ' ').trim();
-          if (DATE_ALIASES.includes(cleanK) && row[k] !== undefined && row[k] !== null && row[k] !== '') {
-            rawDateVal = row[k];
-            break;
-          }
         }
       }
     }
@@ -321,7 +393,7 @@ export function normalizeTransactionRecords(
     const productCode = cleanString(row['KODE BARANG'] || row['KD_BRG'] || row['ITEM CODE'] || '');
     const productName = cleanString(row['NAMA BARANG'] || row['NM_BRG'] || row['ITEM NAME'] || '');
     const area = cleanString(
-      row[mapping['area'] || ''] ||
+      (areaMapCol ? row[areaMapCol] : undefined) ||
       row['AREA'] ||
       row['WILAYAH'] ||
       row['KOTA'] ||
@@ -333,7 +405,7 @@ export function normalizeTransactionRecords(
       ''
     );
     const pma = cleanString(
-      row[mapping['pma'] || ''] ||
+      (pmaMapCol ? row[pmaMapCol] : undefined) ||
       row['PMA'] ||
       row['NAMA PMA'] ||
       row['DEPO/PMA'] ||
@@ -344,10 +416,10 @@ export function normalizeTransactionRecords(
       row['PMA STATUS'] ||
       ''
     );
-    const rayon = cleanString(row[mapping['rayon'] || ''] || row['RAYON'] || row['SEKTOR'] || '');
-    const channel = cleanString(row[mapping['channel'] || ''] || row['CHANNEL'] || '');
+    const rayon = cleanString((rayonMapCol ? row[rayonMapCol] : undefined) || row['RAYON'] || row['SEKTOR'] || '');
+    const channel = cleanString((channelMapCol ? row[channelMapCol] : undefined) || row['CHANNEL'] || '');
     let rawMarkNew = cleanString(
-      row[mapping['mark_new'] || ''] ||
+      (markNewMapCol ? row[markNewMapCol] : undefined) ||
       row['MARK NEW'] || 
       row['MARK_NEW'] || 
       row['MARKNEW'] || 
@@ -369,39 +441,25 @@ export function normalizeTransactionRecords(
       ''
     );
     if (!rawMarkNew) {
-      for (const k of Object.keys(row)) {
-        const cleanK = k.toUpperCase().trim().replace(/[\s_]+/g, ' ');
-        if (
-          cleanK === 'MARK NEW' || 
-          cleanK === 'MARKNEW' || 
-          cleanK === 'EPB' || 
-          cleanK === 'ECERAN PER BULAN' || 
-          cleanK === 'MARKING NEW' || 
-          cleanK === 'BY ECERAN' || 
-          cleanK === 'KATEGORI ECERAN' || 
-          cleanK === 'TIPE ECERAN' || 
-          cleanK === 'MARK' || 
-          cleanK === 'MARKING' ||
-          cleanK.includes('MARK NEW') ||
-          cleanK.includes('EPB') ||
-          cleanK.includes('ECERAN')
-        ) {
-          rawMarkNew = cleanString(row[k]);
+      for (let m = 0; m < markNewFallbackCols.length; m++) {
+        const candidate = row[markNewFallbackCols[m]];
+        if (candidate) {
+          rawMarkNew = cleanString(candidate);
           if (rawMarkNew) break;
         }
       }
     }
     const markNew = rawMarkNew;
-    const fc = cleanString(row[mapping['fc'] || ''] || row['FC'] || '');
+    const fc = cleanString((fcMapCol ? row[fcMapCol] : undefined) || row['FC'] || '');
     const cabang = cleanString(
-      row[mapping['cabang'] || ''] ||
+      (cabangMapCol ? row[cabangMapCol] : undefined) ||
       row['CABANG'] ||
       row['CB'] ||
       row['NAMA CABANG'] ||
       ''
     );
     const depo = cleanString(
-      row[mapping['depo'] || ''] ||
+      (depoMapCol ? row[depoMapCol] : undefined) ||
       row['DEPO'] ||
       row['NAMA DEPO'] ||
       row['DEPO/PMA'] ||
@@ -552,6 +610,11 @@ export function normalizeMasterOutletRecords(
   const kabupatenCol = mapping['kabupaten'] || 'KABUPATEN';
   const kecamatanCol = mapping['kecamatan'] || 'KECAMATAN';
   const addressCol = mapping['address'] || 'ALAMAT';
+  const masterRowKeys = collectRowKeys(rows);
+  const masterMarkNewFallbackCols = masterRowKeys.filter(k => {
+    const cleanK = k.toUpperCase().trim().replace(/[\s_]+/g, ' ');
+    return cleanK.includes('MARK NEW') || cleanK.includes('EPB') || cleanK.includes('ECERAN');
+  });
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
@@ -628,10 +691,10 @@ export function normalizeMasterOutletRecords(
       ''
     );
     if (!rawMasterMarkNew) {
-      for (const k of Object.keys(row)) {
-        const cleanK = k.toUpperCase().trim().replace(/[\s_]+/g, ' ');
-        if (cleanK.includes('MARK NEW') || cleanK.includes('EPB') || cleanK.includes('ECERAN')) {
-          rawMasterMarkNew = cleanString(row[k]);
+      for (let m = 0; m < masterMarkNewFallbackCols.length; m++) {
+        const candidate = row[masterMarkNewFallbackCols[m]];
+        if (candidate) {
+          rawMasterMarkNew = cleanString(candidate);
           if (rawMasterMarkNew) break;
         }
       }

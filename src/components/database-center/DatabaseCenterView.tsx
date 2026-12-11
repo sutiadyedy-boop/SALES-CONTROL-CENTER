@@ -15,7 +15,9 @@ import {
   Layers,
   Calendar,
   ShieldCheck,
-  AlertCircle
+  AlertCircle,
+  Loader2,
+  X
 } from 'lucide-react';
 import { DatabaseCategory, RawUploadedFile, UploadSession, AppSettings } from '../../types/database';
 import { AutoMappingModal } from './AutoMappingModal';
@@ -39,6 +41,25 @@ interface DatabaseCenterViewProps {
   onClearAllData: () => void;
   settings?: AppSettings;
   onUpdatePeriodLabel?: (category: DatabaseCategory, newPeriod: string) => void;
+  isUploading?: boolean;
+  uploadProgress?: {
+    fileName: string;
+    fileSizeBytes: number;
+    stage: string;
+    percent: number;
+    rowsParsed?: number;
+    currentIndex: number;
+    totalFiles: number;
+  } | null;
+  uploadError?: string | null;
+  onClearUploadError?: () => void;
+}
+
+function formatFileSize(bytes: number): string {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export function DatabaseCenterView({
@@ -55,6 +76,10 @@ export function DatabaseCenterView({
   onClearAllData,
   settings,
   onUpdatePeriodLabel,
+  isUploading = false,
+  uploadProgress = null,
+  uploadError = null,
+  onClearUploadError,
 }: DatabaseCenterViewProps) {
   // Modal states
   const [activeMappingModal, setActiveMappingModal] = useState<{
@@ -69,6 +94,7 @@ export function DatabaseCenterView({
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [editingPeriodCategory, setEditingPeriodCategory] = useState<DatabaseCategory | null>(null);
   const [customPeriodText, setCustomPeriodText] = useState<string>('');
+  const [dragActiveCategory, setDragActiveCategory] = useState<DatabaseCategory | null>(null);
 
   // File input refs
   const prevInputRef = useRef<HTMLInputElement>(null);
@@ -208,6 +234,72 @@ export function DatabaseCenterView({
         </div>
       </div>
 
+      {/* Streaming Progress Banner for Large Database Uploads (>40 MB) */}
+      {uploadProgress && (
+        <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl p-4 shadow-sm space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Loader2 className="w-4 h-4 text-cyan-400 animate-spin shrink-0" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-slate-100 truncate">
+                    {uploadProgress.fileName}
+                  </span>
+                  <span className="text-[11px] font-mono text-cyan-300 tabular-nums">
+                    {formatFileSize(uploadProgress.fileSizeBytes)}
+                  </span>
+                  {uploadProgress.totalFiles > 1 && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 tabular-nums">
+                      File {uploadProgress.currentIndex}/{uploadProgress.totalFiles}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">{uploadProgress.stage}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
+              {typeof uploadProgress.rowsParsed === 'number' && uploadProgress.rowsParsed > 0 && (
+                <span className="text-slate-300">
+                  {uploadProgress.rowsParsed.toLocaleString('id-ID')} baris
+                </span>
+              )}
+              <span className="font-bold text-cyan-400">{uploadProgress.percent}%</span>
+            </div>
+          </div>
+
+          <div className="w-full h-2 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-cyan-500 transition-all duration-150"
+              style={{ width: `${Math.min(100, Math.max(2, uploadProgress.percent))}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Explicit Upload Error Alert Banner */}
+      {uploadError && (
+        <div className="bg-rose-950/50 border border-rose-500/40 rounded-2xl p-4 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-rose-200 space-y-0.5">
+              <p className="font-bold text-rose-100">Proses Upload File Memerlukan Perhatian</p>
+              <p className="leading-relaxed">{uploadError}</p>
+            </div>
+          </div>
+          {onClearUploadError && (
+            <button
+              type="button"
+              onClick={onClearUploadError}
+              className="p-1 rounded-lg text-rose-300 hover:text-white hover:bg-rose-500/20 transition-colors shrink-0"
+              aria-label="Tutup pesan error"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 4 Database Upload Stations Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {cards.map(card => {
@@ -264,16 +356,45 @@ export function DatabaseCenterView({
                   </div>
                 </div>
 
-                {/* Dropzone Upload Trigger */}
+                {/* Dropzone Upload Trigger with Drag-and-Drop Support */}
                 <div
-                  onClick={() => card.inputRef.current?.click()}
-                  className="mt-3 mb-4 border-2 border-dashed border-slate-700/80 hover:border-cyan-500/80 hover:bg-slate-800/30 rounded-xl p-4 text-center cursor-pointer transition-all group"
+                  onClick={() => {
+                    if (!isUploading) card.inputRef.current?.click();
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!isUploading && dragActiveCategory !== card.category) {
+                      setDragActiveCategory(card.category);
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragActiveCategory((prev) => (prev === card.category ? null : prev));
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragActiveCategory(null);
+                    if (!isUploading && e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+                      onFileUpload(card.category, e.dataTransfer.files);
+                    }
+                  }}
+                  className={`mt-3 mb-4 border-2 border-dashed rounded-xl p-4 text-center transition-all group ${
+                    isUploading
+                      ? 'border-slate-800 bg-slate-900/40 opacity-60 cursor-not-allowed'
+                      : dragActiveCategory === card.category
+                        ? 'border-cyan-400 bg-cyan-500/10 cursor-copy'
+                        : 'border-slate-700/80 hover:border-cyan-500/80 hover:bg-slate-800/30 cursor-pointer'
+                  }`}
                 >
                   <input
                     type="file"
                     ref={card.inputRef}
                     multiple={card.isMultiple}
                     accept=".xlsx,.xls,.csv"
+                    disabled={isUploading}
                     className="hidden"
                     onChange={e => {
                       if (e.target.files && e.target.files.length > 0) {
@@ -284,10 +405,14 @@ export function DatabaseCenterView({
                   />
                   <UploadCloud className="w-7 h-7 text-slate-400 group-hover:text-cyan-400 mx-auto mb-1.5 transition-colors" />
                   <p className="text-xs font-semibold text-slate-200 group-hover:text-cyan-300">
-                    Klik atau Seret file Excel (.xlsx / .xls / .csv)
+                    {dragActiveCategory === card.category
+                      ? 'Lepaskan file untuk mulai memproses...'
+                      : 'Klik atau Seret file Excel (.xlsx / .xls / .csv)'}
                   </p>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    {card.isMultiple ? 'Mendukung multi-file upload sekaligus (otomatis diappend & dideduplikasi)' : 'Upload 1 file Target SC'}
+                    {card.isMultiple
+                      ? 'Mendukung multi-file & file berkapasitas besar (>40 MB) secara streaming'
+                      : 'Upload 1 file Target SC (mendukung file besar >40 MB)'}
                   </p>
                   <p className="text-[10px] text-slate-500 font-mono mt-1">
                     Contoh file kantor: <span className="text-slate-400 font-semibold">{card.exampleFile}</span>
@@ -319,8 +444,8 @@ export function DatabaseCenterView({
                                 <span className="text-xs font-bold text-slate-100 block truncate" title={file.fileName}>
                                   {file.fileName}
                                 </span>
-                                <span className="text-[10px] text-slate-500 font-mono">
-                                  Upload: {file.uploadTime} · {(file.size / 1024).toFixed(1)} KB
+                                <span className="text-[10px] text-slate-500 font-mono tabular-nums">
+                                  Upload: {file.uploadTime} · {formatFileSize(file.size)}
                                 </span>
                               </div>
                             </div>

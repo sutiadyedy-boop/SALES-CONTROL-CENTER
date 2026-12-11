@@ -82,7 +82,7 @@ import {
   loadConfirmedOutcomes,
 } from './services/performanceLearningEngine';
 import { ConfirmedOutcomeRecord } from './types/performanceEngine';
-import { parseExcelFile, parseSpecificSheet } from './services/excelParser';
+import { parseExcelFile, parseSpecificSheet, ExcelParseProgress } from './services/excelParser';
 import { autoDetectMappings } from './services/columnMapper';
 import { detectPeriod } from './services/periodDetectionService';
 import { 
@@ -202,8 +202,14 @@ export default function App() {
   const [dupPrev, setDupPrev] = useState(0);
   const [dupCurr, setDupCurr] = useState(0);
 
-  // Global loading state during large file parsing & calculations
+  // Global loading & upload progress state during large file parsing & calculations
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
+  const [uploadProgress, setUploadProgress] = useState<(ExcelParseProgress & {
+    fileSizeBytes: number;
+    currentIndex: number;
+    totalFiles: number;
+  }) | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Helper to load sample office files into memory
   const populateSampleFiles = useCallback(() => {
@@ -402,7 +408,7 @@ export default function App() {
     currentSettings: AppSettings
   ) => {
     if (category === 'previous_month') {
-      let allRecords: TransactionRecord[] = [];
+      const allRecords: TransactionRecord[] = [];
       let totalDups = 0;
       filesList.forEach(file => {
         const rowsToProcess = file.allRows && file.allRows.length > 0 ? file.allRows : file.sampleRows;
@@ -417,13 +423,15 @@ export default function App() {
           periodLabel,
           currentSettings
         );
-        allRecords = allRecords.concat(records);
+        for (let k = 0; k < records.length; k++) {
+          allRecords.push(records[k]);
+        }
         totalDups += duplicateCount;
       });
       setPrevTransactions(allRecords);
       setDupPrev(totalDups);
     } else if (category === 'current_month') {
-      let allRecords: TransactionRecord[] = [];
+      const allRecords: TransactionRecord[] = [];
       let totalDups = 0;
       filesList.forEach(file => {
         const rowsToProcess = file.allRows && file.allRows.length > 0 ? file.allRows : file.sampleRows;
@@ -438,13 +446,15 @@ export default function App() {
           periodLabel,
           currentSettings
         );
-        allRecords = allRecords.concat(records);
+        for (let k = 0; k < records.length; k++) {
+          allRecords.push(records[k]);
+        }
         totalDups += duplicateCount;
       });
       setCurrTransactions(allRecords);
       setDupCurr(totalDups);
     } else if (category === 'target_salesman') {
-      let allRecords: TargetRecord[] = [];
+      const allRecords: TargetRecord[] = [];
       filesList.forEach(file => {
         const rowsToProcess = file.allRows && file.allRows.length > 0 ? file.allRows : file.sampleRows;
         const detected = detectPeriod(file.fileName || file.name, file.sheetNames || [], rowsToProcess, 'target_salesman');
@@ -457,7 +467,9 @@ export default function App() {
           periodCode,
           periodLabel
         );
-        allRecords = allRecords.concat(records);
+        for (let k = 0; k < records.length; k++) {
+          allRecords.push(records[k]);
+        }
       });
       setTargets(allRecords);
     } else if (category === 'master_cb') {
@@ -470,42 +482,69 @@ export default function App() {
           file.fileName || file.name,
           currentSettings
         );
-        records.forEach(m => map.set(m.outletId, m));
+        for (let k = 0; k < records.length; k++) {
+          const m = records[k];
+          map.set(m.outletId, m);
+        }
       });
       setMasterOutlets(Array.from(map.values()));
     }
   }, []);
 
-  // File Upload Handler with multiple file support for 1, 2, and 4
+  // File Upload Handler with multiple file support & non-blocking streaming worker for >40 MB files
   const handleFileUpload = useCallback(async (category: DatabaseCategory, fileList: FileList) => {
     setIsLoadingData(true);
+    setUploadError(null);
+
     try {
       const filesArray = Array.from(fileList);
-      let updatedFilesForCat = [...(uploadedFiles[category] || [])];
+      if (filesArray.length === 0) return;
 
-      // If existing files in this category are default sample files, clear them when user uploads real files
-      const isSampleData = updatedFilesForCat.some(f => 
-        f.id === 'prev-file-bone' || 
-        f.id === 'curr-file-ksni' || 
-        f.id === 'target-file-sc' || 
+      const existingFiles = uploadedFiles[category] || [];
+
+      // Clear placeholder sample files only when user successfully replaces them with real files
+      const isSampleData = existingFiles.some(f =>
+        f.id === 'prev-file-bone' ||
+        f.id === 'curr-file-ksni' ||
+        f.id === 'target-file-sc' ||
         f.id === 'master-file-blk'
       );
-      if (isSampleData) {
-        updatedFilesForCat = [];
-      }
+      let updatedFilesForCat = isSampleData ? [] : [...existingFiles];
+      const hadRealFiles = !isSampleData && updatedFilesForCat.length > 0;
 
-      let resolvedMap = { ...(categoryMappings[category] || {}) };
+      const resolvedMap: Record<string, string> = isSampleData ? {} : { ...(categoryMappings[category] || {}) };
       let currentActiveSettings = settings;
+      let successCount = 0;
+      const errors: string[] = [];
 
-      for (const file of filesArray) {
+      for (let idx = 0; idx < filesArray.length; idx++) {
+        const file = filesArray[idx];
         try {
-          rawFileObjectsRef.current.set(file.name, file);
-          const parsed = await parseExcelFile(file, category);
+          setUploadProgress({
+            fileName: file.name,
+            fileSizeBytes: file.size,
+            stage: 'Memulai pembacaan file...',
+            percent: 1,
+            currentIndex: idx + 1,
+            totalFiles: filesArray.length,
+          });
 
-          // Auto detect column mappings
+          rawFileObjectsRef.current.set(file.name, file);
+          const parsed = await parseExcelFile(file, category, (prog) => {
+            setUploadProgress({
+              ...prog,
+              fileSizeBytes: file.size,
+              currentIndex: idx + 1,
+              totalFiles: filesArray.length,
+            });
+          });
+
+          // Auto detect column mappings without overwriting existing mappings when appending to real files
           const autoMappings = autoDetectMappings(category, parsed.headers, resolvedMap);
           for (const [k, v] of Object.entries(autoMappings)) {
-            if (v.selectedHeader) resolvedMap[k] = v.selectedHeader;
+            if (v.selectedHeader && (!hadRealFiles || !resolvedMap[k])) {
+              resolvedMap[k] = v.selectedHeader;
+            }
           }
 
           const allRows = parsed.allRows || parsed.sampleRows;
@@ -543,36 +582,55 @@ export default function App() {
           } else {
             updatedFilesForCat = [newUploadedFile, ...updatedFilesForCat];
           }
+          successCount++;
         } catch (err: any) {
           console.error('Error processing file:', err);
-          soundManager.playError();
+          errors.push(err?.message || `Gagal memproses file "${file.name}".`);
         }
       }
 
-      if (updatedFilesForCat.length > 0) {
-        soundManager.playSuccess();
+      if (errors.length > 0) {
+        setUploadError(errors.join(' | '));
+        soundManager.playError();
       }
 
-      // Save updated uploaded files state
-      setUploadedFiles(prev => ({
-        ...prev,
-        [category]: updatedFilesForCat,
-      }));
+      // Only commit dataset changes if at least one file succeeded; existing real files always remain intact
+      if (successCount > 0) {
+        if (errors.length === 0) {
+          soundManager.playSuccess();
+        }
 
-      // Save mapping
-      setCategoryMappings(prev => {
-        const updated = { ...prev, [category]: resolvedMap };
-        saveCategoryMapping(category, resolvedMap);
-        return updated;
-      });
+        const lastSuccessFile = filesArray[filesArray.length - 1];
+        setUploadProgress({
+          fileName: lastSuccessFile.name,
+          fileSizeBytes: lastSuccessFile.size,
+          stage: 'Menormalisasi & menggabungkan ke database...',
+          percent: 99,
+          currentIndex: filesArray.length,
+          totalFiles: filesArray.length,
+        });
 
-      // Re-normalize all records for this category with all rows
-      renormalizeCategory(category, updatedFilesForCat, resolvedMap, currentActiveSettings);
+        // Yield one frame so progress indicator renders cleanly before synchronous normalization
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        setUploadedFiles(prev => ({
+          ...prev,
+          [category]: updatedFilesForCat,
+        }));
+
+        setCategoryMappings(prev => {
+          const updated = { ...prev, [category]: resolvedMap };
+          saveCategoryMapping(category, resolvedMap);
+          return updated;
+        });
+
+        renormalizeCategory(category, updatedFilesForCat, resolvedMap, currentActiveSettings);
+      }
     } finally {
-      // Allow slight tick for react to finish render pass
       setTimeout(() => {
+        setUploadProgress(null);
         setIsLoadingData(false);
-      }, 250);
+      }, 200);
     }
   }, [uploadedFiles, categoryMappings, settings, renormalizeCategory]);
 
@@ -595,8 +653,17 @@ export default function App() {
     const fileObj = rawFileObjectsRef.current.get(fileMeta.name);
     if (!fileObj) return;
 
+    setIsLoadingData(true);
+    setUploadError(null);
     try {
-      const parsedSheet = await parseSpecificSheet(fileObj, sheetName);
+      const parsedSheet = await parseSpecificSheet(fileObj, sheetName, (prog) => {
+        setUploadProgress({
+          ...prog,
+          fileSizeBytes: fileObj.size,
+          currentIndex: 1,
+          totalFiles: 1,
+        });
+      });
       const updatedFiles = (uploadedFiles[category] || []).map(f =>
         f.id === fileId
           ? {
@@ -607,7 +674,7 @@ export default function App() {
               rows: parsedSheet.totalRows,
               rowCount: parsedSheet.totalRows,
               columns: parsedSheet.headers.length,
-              sampleRows: parsedSheet.rows.slice(0, 100),
+              sampleRows: parsedSheet.sampleRows || parsedSheet.rows.slice(0, 100),
               allRows: parsedSheet.rows,
             }
           : f
@@ -620,8 +687,14 @@ export default function App() {
 
       const currentMap = categoryMappings[category] || {};
       renormalizeCategory(category, updatedFiles, currentMap, settings);
-    } catch (e) {
+      soundManager.playSuccess();
+    } catch (e: any) {
       console.error('Failed to change sheet', e);
+      setUploadError(e?.message || `Gagal mengganti ke sheet "${sheetName}".`);
+      soundManager.playError();
+    } finally {
+      setUploadProgress(null);
+      setIsLoadingData(false);
     }
   }, [uploadedFiles, categoryMappings, settings, renormalizeCategory]);
 
@@ -1254,6 +1327,7 @@ export default function App() {
                 filterOptions={filterOptions}
                 isLoading={isLoadingData}
                 hasUploadedFiles={totalFilesCount > 0}
+                loadingMessage={uploadProgress ? `${uploadProgress.fileName} — ${uploadProgress.stage}` : undefined}
                 onNavigate={(tab) => handleSelectTab(tab)}
                 onLoadSampleData={handleUserLoadSampleData}
               />
@@ -1565,6 +1639,10 @@ export default function App() {
                 onClearAllData={handleClearSession}
                 settings={settings}
                 onUpdatePeriodLabel={handleUpdatePeriodLabel}
+                isUploading={isLoadingData}
+                uploadProgress={uploadProgress}
+                uploadError={uploadError}
+                onClearUploadError={() => setUploadError(null)}
               />
             )}
 
