@@ -2177,20 +2177,6 @@ export function MonthComparisonView({
         );
       },
     },
-    {
-      key: 'dropSize',
-      header: 'Drop Size / ROA',
-      align: 'right',
-      accessor: (row) => row.dropSize,
-      render: (row) => <span className="font-mono text-slate-300 text-xs">{formatRupiah(row.dropSize)}</span>,
-    },
-    {
-      key: 'contribOmset',
-      header: 'Kontribusi %',
-      align: 'right',
-      accessor: (row) => row.contribOmset,
-      render: (row) => <span className="font-mono text-cyan-300 text-xs font-bold">{row.contribOmset ? `${row.contribOmset.toFixed(1)}%` : '0%'}</span>,
-    },
   ];
 
   // C. Outlet Table Columns
