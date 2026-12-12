@@ -1151,6 +1151,8 @@ export function MonthComparisonView({
       omsetCurr: number;
       qtyPrev: number;
       qtyCurr: number;
+      fakturPrevSet: Set<string>;
+      fakturCurrSet: Set<string>;
       ecPrevSet: Set<string>;
       ecCurrSet: Set<string>;
       outletSet: Set<string>;
@@ -1165,6 +1167,8 @@ export function MonthComparisonView({
           omsetCurr: 0,
           qtyPrev: 0,
           qtyCurr: 0,
+          fakturPrevSet: new Set(),
+          fakturCurrSet: new Set(),
           ecPrevSet: new Set(),
           ecCurrSet: new Set(),
           outletSet: new Set(),
@@ -1173,6 +1177,8 @@ export function MonthComparisonView({
       const item = markMap.get(cat)!;
       item.omsetPrev += (t.salesValue || 0);
       item.qtyPrev += (t.qty || 0);
+      const invPrev = (t.invoiceId || '').trim().toUpperCase();
+      if (invPrev) item.fakturPrevSet.add(invPrev);
       if (t.salesValue > 0) item.ecPrevSet.add(t.outletId);
       item.outletSet.add(t.outletId);
     });
@@ -1186,6 +1192,8 @@ export function MonthComparisonView({
           omsetCurr: 0,
           qtyPrev: 0,
           qtyCurr: 0,
+          fakturPrevSet: new Set(),
+          fakturCurrSet: new Set(),
           ecPrevSet: new Set(),
           ecCurrSet: new Set(),
           outletSet: new Set(),
@@ -1194,18 +1202,24 @@ export function MonthComparisonView({
       const item = markMap.get(cat)!;
       item.omsetCurr += (t.salesValue || 0);
       item.qtyCurr += (t.qty || 0);
+      const invCurr = (t.invoiceId || '').trim().toUpperCase();
+      if (invCurr) item.fakturCurrSet.add(invCurr);
       if (t.salesValue > 0) item.ecCurrSet.add(t.outletId);
       item.outletSet.add(t.outletId);
     });
 
     return Array.from(markMap.values())
       .map(item => {
+        const fakturPrev = item.fakturPrevSet.size;
+        const fakturCurr = item.fakturCurrSet.size;
         const ecPrev = item.ecPrevSet.size;
         const ecCurr = item.ecCurrSet.size;
         const diffOmset = item.omsetCurr - item.omsetPrev;
         const growthOmset = item.omsetPrev > 0 ? ((item.omsetCurr - item.omsetPrev) / item.omsetPrev) * 100 : (item.omsetCurr > 0 ? null : 0);
         const diffQty = item.qtyCurr - item.qtyPrev;
         const growthQty = item.qtyPrev > 0 ? ((item.qtyCurr - item.qtyPrev) / item.qtyPrev) * 100 : (item.qtyCurr > 0 ? null : 0);
+        const diffFaktur = fakturCurr - fakturPrev;
+        const growthFaktur = fakturPrev > 0 ? ((fakturCurr - fakturPrev) / fakturPrev) * 100 : (fakturCurr > 0 ? null : 0);
         const diffEC = ecCurr - ecPrev;
         const growthEC = ecPrev > 0 ? ((ecCurr - ecPrev) / ecPrev) * 100 : (ecCurr > 0 ? null : 0);
         const contribOmset = eceranOmsetCurr > 0 ? (item.omsetCurr / eceranOmsetCurr) * 100 : 0;
@@ -1221,6 +1235,10 @@ export function MonthComparisonView({
           qtyCurr: item.qtyCurr,
           diffQty,
           growthQty,
+          fakturPrev,
+          fakturCurr,
+          diffFaktur,
+          growthFaktur,
           ecPrev,
           ecCurr,
           diffEC,
@@ -2061,26 +2079,34 @@ export function MonthComparisonView({
       },
     },
     {
-      key: 'qtyPrevious',
-      header: `Qty ${prevLabel}`,
+      key: 'fakturPrevious',
+      header: `EC ${prevLabel}`,
       align: 'right',
-      accessor: (row) => row.qtyPrev,
-      render: (row) => <span className="font-mono text-slate-400">{formatNumber(row.qtyPrev)}</span>,
+      accessor: (row) => row.fakturPrev,
+      render: (row) => (
+        <span className="font-mono text-slate-400" title="Jumlah NO FAKTUR unik">
+          {formatNumber(row.fakturPrev)} EC
+        </span>
+      ),
     },
     {
-      key: 'qtyCurrent',
-      header: `Qty ${currLabel}`,
+      key: 'fakturCurrent',
+      header: `EC ${currLabel}`,
       align: 'right',
-      accessor: (row) => row.qtyCurr,
-      render: (row) => <span className="font-mono font-semibold text-slate-200">{formatNumber(row.qtyCurr)}</span>,
+      accessor: (row) => row.fakturCurr,
+      render: (row) => (
+        <span className="font-mono font-semibold text-slate-200" title="Jumlah NO FAKTUR unik">
+          {formatNumber(row.fakturCurr)} EC
+        </span>
+      ),
     },
     {
-      key: 'growthQty',
-      header: 'Growth Qty',
+      key: 'growthFaktur',
+      header: 'Growth EC',
       align: 'right',
-      accessor: (row) => row.growthQty ?? -999,
+      accessor: (row) => row.growthFaktur ?? -999,
       render: (row) => {
-        if (row.growthQty === null) {
+        if (row.growthFaktur === null) {
           return (
             <span className="text-cyan-400 font-mono text-xs inline-flex items-center justify-end gap-0.5">
               <ArrowUpRight className="w-3 h-3" />
@@ -2088,8 +2114,8 @@ export function MonthComparisonView({
             </span>
           );
         }
-        const isUp = row.growthQty > 0.05;
-        const isDown = row.growthQty < -0.05;
+        const isUp = row.growthFaktur > 0.05;
+        const isDown = row.growthFaktur < -0.05;
         return (
           <span className={`font-mono text-xs font-semibold inline-flex items-center justify-end gap-1 ${
             isUp ? 'text-emerald-400' : isDown ? 'text-rose-400' : 'text-amber-300'
@@ -2101,28 +2127,28 @@ export function MonthComparisonView({
             ) : (
               <Minus className="w-3 h-3 shrink-0" />
             )}
-            <span>{formatPercent(row.growthQty)}</span>
+            <span>{formatPercent(row.growthFaktur)}</span>
           </span>
         );
       },
     },
     {
       key: 'ecPrevious',
-      header: `EC ${prevLabel}`,
+      header: `ROA ${prevLabel}`,
       align: 'right',
       accessor: (row) => row.ecPrev,
       render: (row) => <span className="font-mono text-slate-400">{row.ecPrev} Toko</span>,
     },
     {
       key: 'ecCurrent',
-      header: `EC ${currLabel}`,
+      header: `ROA ${currLabel}`,
       align: 'right',
       accessor: (row) => row.ecCurr,
       render: (row) => <span className="font-mono font-bold text-amber-300">{row.ecCurr} Toko</span>,
     },
     {
       key: 'growthEC',
-      header: 'Growth EC',
+      header: 'Growth ROA',
       align: 'right',
       accessor: (row) => row.growthEC ?? -999,
       render: (row) => {
@@ -2158,7 +2184,7 @@ export function MonthComparisonView({
     },
     {
       key: 'dropSize',
-      header: 'Drop Size / EC',
+      header: 'Drop Size / ROA',
       align: 'right',
       accessor: (row) => row.dropSize,
       render: (row) => <span className="font-mono text-slate-300 text-xs">{formatRupiah(row.dropSize)}</span>,
