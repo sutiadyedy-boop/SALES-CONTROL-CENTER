@@ -22,6 +22,7 @@ interface DataTableProps<T> {
   exportFileName?: string;
   emptyMessage?: string;
   summaryRow?: React.ReactNode;
+  compact?: boolean;
 }
 
 export function DataTable<T extends Record<string, any>>({
@@ -33,6 +34,7 @@ export function DataTable<T extends Record<string, any>>({
   exportFileName,
   emptyMessage = 'Tidak ada data ditemukan.',
   summaryRow,
+  compact = false,
 }: DataTableProps<T>) {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -174,7 +176,7 @@ export function DataTable<T extends Record<string, any>>({
                   key={col.key}
                   style={{ width: col.width }}
                   onClick={() => (col.sortable !== false ? handleSort(col.key) : undefined)}
-                  className={`py-3 px-4 font-semibold tracking-wide uppercase text-[10px] ${
+                  className={`${compact ? 'py-2 px-3' : 'py-3 px-4'} font-semibold tracking-wide uppercase text-[10px] ${
                     col.sortable !== false ? 'cursor-pointer hover:text-slate-200' : ''
                   } ${
                     col.align === 'right'
@@ -228,7 +230,7 @@ export function DataTable<T extends Record<string, any>>({
                   {columns.map(col => (
                     <td
                       key={col.key}
-                      className={`py-2.5 px-4 text-slate-200 ${
+                      className={`${compact ? 'py-1.5 px-3' : 'py-2.5 px-4'} text-slate-200 ${
                         col.align === 'right'
                           ? 'text-right font-mono'
                           : col.align === 'center'

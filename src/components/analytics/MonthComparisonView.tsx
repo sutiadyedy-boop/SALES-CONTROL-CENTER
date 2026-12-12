@@ -2016,15 +2016,10 @@ export function MonthComparisonView({
       header: 'By Eceran',
       render: (row) => (
         <div className="flex items-center gap-2">
-          <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20">
+          <span className="p-1 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20 shrink-0">
             <Store className="w-3.5 h-3.5" />
           </span>
-          <div>
-            <div className="font-bold text-slate-100 font-mono text-xs">{row.markNew}</div>
-            <div className="text-[10px] text-slate-500">
-              Kategori MARK NEW &bull; {row.totalOutlets ? `${row.totalOutlets} Outlet` : 'Eceran'}
-            </div>
-          </div>
+          <div className="font-bold text-slate-100 font-mono text-xs whitespace-nowrap">{row.markNew}</div>
         </div>
       ),
     },
@@ -3751,6 +3746,7 @@ export function MonthComparisonView({
             data={displayedEceranData}
             searchPlaceholder="Cari By Eceran (MARK NEW)..."
             exportFileName={`Performa_By_Eceran_MARK_NEW_${prevLabel}_vs_${currLabel}.xlsx`}
+            compact={true}
           />
         </div>
       )}
